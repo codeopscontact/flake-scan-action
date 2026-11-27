@@ -1,5 +1,5 @@
 name: "Flake Scan — measure a test's real failure rate"
-description: "Run one suspect test N times on a real CI runner and get its measured failure rate in the job summary — a number, not an opinion."
+description: "Run one suspect test N times on a real CI runner and get its measured failure rate — a number, not an opinion."
 author: "CodeOps"
 branding:
   icon: "activity"
