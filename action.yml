@@ -1,0 +1,72 @@
+name: "Flake Scan — measure a test's real failure rate"
+description: "Run one suspect test N times on a real CI runner and get its measured failure rate in the job summary — a number, not an opinion."
+author: "CodeOps"
+branding:
+  icon: "activity"
+  color: "orange"
+
+inputs:
+  command:
+    description: "Test command to repeat (a single test is best), e.g. 'npx jest path/to/flaky.test.ts' or 'pytest tests/test_flaky.py -x -q'"
+    required: true
+  iterations:
+    description: "How many times to run the command"
+    required: false
+    default: "20"
+  working-directory:
+    description: "Directory to run the command in"
+    required: false
+    default: "."
+
+outputs:
+  failure-rate:
+    description: "Measured failure rate in percent (0-100)"
+    value: ${{ steps.scan.outputs.failure-rate }}
+  failures:
+    description: "Number of failed iterations"
+    value: ${{ steps.scan.outputs.failures }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: scan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        set -u
+        N="${{ inputs.iterations }}"
+        CMD="${{ inputs.command }}"
+        fails=0
+        results=""
+        for i in $(seq 1 "$N"); do
+          if eval "$CMD" > "flake-run-$i.log" 2>&1; then
+            results="${results}| $i | PASS |\n"
+          else
+            fails=$((fails+1))
+            results="${results}| $i | FAIL |\n"
+          fi
+        done
+        rate=$(( fails * 100 / N ))
+        echo "failure-rate=$rate" >> "$GITHUB_OUTPUT"
+        echo "failures=$fails" >> "$GITHUB_OUTPUT"
+        {
+          echo "## Flake Scan report"
+          echo ""
+          echo "- Command: \`$CMD\`"
+          echo "- Iterations: $N"
+          echo "- Failures: $fails"
+          echo "- **Measured failure rate: ${rate}%**"
+          echo ""
+          echo "| Run | Result |"
+          echo "| --- | ------ |"
+          printf "%b" "$results"
+          echo ""
+          if [ "$fails" -eq 0 ]; then
+            echo "No failures observed in $N runs. The flake rate is below 1/$N under these conditions — widen the iterations or reproduce under load before closing the issue."
+          elif [ "$rate" -le 10 ]; then
+            echo "Low-rate flake. This class usually yields to reproduction under controlled conditions (seed control, isolation, load) rather than retries."
+          else
+            echo "High-rate flake — reproduction is cheap at this rate. Bisect recent changes and isolate shared state before adding retries."
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+        echo "Flake Scan: $fails/$N failures (${rate}%)"
